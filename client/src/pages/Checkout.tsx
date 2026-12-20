@@ -1,0 +1,93 @@
+import { useState, type FormEvent } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { useCart } from "../cart";
+import { useSettings } from "../settings";
+import { api, ApiError, inr } from "../api";
+
+const PHONE = /^(\+91[\s-]?)?[6-9]\d{9}$/;
+
+export default function Checkout() {
+  const { lines, total, clear } = useCart();
+  const { settings } = useSettings();
+  const nav = useNavigate();
+  const [f, setF] = useState({ name: "", phone: "", email: "", address: "", notes: "", fulfilment: "pickup", pay: "" });
+  const [errs, setErrs] = useState<Record<string, string>>({});
+  const [formErr, setFormErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const set = (k: string) => (e: { target: { value: string } }) => setF(s => ({ ...s, [k]: e.target.value }));
+
+  if (lines.length === 0) return <div className="text-center py-16 px-4"><h1 className="title">Nothing to check out</h1><Link to="/food" className="btn">Browse the menu</Link></div>;
+  if (!settings) return <p className="text-center py-16">Loading…</p>;
+
+  const methods = [
+    ...(settings.payment.cod ? [{ id: "cod", label: f.fulfilment === "pickup" ? "Pay on pickup" : "Cash on delivery" }] : []),
+    ...(settings.payment.upi ? [{ id: "upi_manual", label: "UPI (manual payment: you pay, then share the screenshot)" }] : []),
+  ];
+  const pay = f.pay || methods[0]?.id || "";
+  const closed = !settings.ordering.open;
+
+  const validate = () => {
+    const e: Record<string, string> = {};
+    if (f.name.trim().length < 2) e.name = "Enter your name.";
+    if (!PHONE.test(f.phone.trim())) e.phone = "Enter a valid 10-digit mobile number.";
+    if (f.email && !/^\S+@\S+\.\S+$/.test(f.email)) e.email = "Enter a valid email or leave it empty.";
+    if (f.fulfilment === "delivery" && f.address.trim().length < 5) e.address = "Enter your delivery address.";
+    if (!pay) e.pay = "No payment option is available. Please contact us.";
+    return e;
+  };
+
+  const submit = async (ev: FormEvent) => {
+    ev.preventDefault(); setFormErr("");
+    const e = validate(); setErrs(e);
+    if (Object.keys(e).length) return;
+    setBusy(true);
+    try {
+      const r = await api<{ code: string }>("/orders", { method: "POST", body: JSON.stringify({
+        customerName: f.name, phone: f.phone, email: f.email, notes: f.notes, fulfilment: f.fulfilment, paymentMethod: pay,
+        address: f.fulfilment === "pickup" ? "Pickup" : f.address,
+        items: lines.map(l => ({ productId: l.productId, variantId: l.variantId, quantity: l.qty })),
+      }) });
+      clear(); nav(`/order/${r.code}`);
+    } catch (err) {
+      const a = err as ApiError;
+      setFormErr(a.message);
+      if (a.fields) setErrs(Object.fromEntries(Object.entries(a.fields).map(([k, v]) => [k, v[0]])));
+    } finally { setBusy(false); }
+  };
+
+  const Err = ({ k }: { k: string }) => errs[k] ? <p className="err" role="alert">{errs[k]}</p> : null;
+
+  return (
+    <div className="max-w-4xl mx-auto py-10 px-4">
+      <h1 className="title mb-6">Checkout</h1>
+      {closed && <p className="mb-5 border-2 border-maroon bg-maroon/10 p-3">Ordering is closed right now{settings.ordering.next ? `. It opens ${settings.ordering.next}` : ""}. You can fill this in, but orders can only be placed when we're open.</p>}
+      <div className="grid md:grid-cols-[1fr_20rem] gap-8">
+        <form onSubmit={submit} noValidate className="space-y-4">
+          <div><label className="label" htmlFor="name">Name</label><input id="name" className="field" value={f.name} onChange={set("name")} autoComplete="name" /><Err k="name" /></div>
+          <div><label className="label" htmlFor="phone">Phone number</label><input id="phone" className="field" inputMode="tel" value={f.phone} onChange={set("phone")} autoComplete="tel" /><Err k="phone" /></div>
+          <div><label className="label" htmlFor="email">Email (optional)</label><input id="email" className="field" type="email" value={f.email} onChange={set("email")} autoComplete="email" /><Err k="email" /></div>
+          <fieldset><legend className="label">How would you like to get your order?</legend>
+            {["pickup", "delivery"].map(v => <label key={v} className="mr-5"><input type="radio" name="ful" checked={f.fulfilment === v} onChange={() => setF(s => ({ ...s, fulfilment: v }))} /> {v === "pickup" ? "Pickup" : "Delivery"}</label>)}
+          </fieldset>
+          {f.fulfilment === "delivery" && <div><label className="label" htmlFor="address">Delivery address</label><textarea id="address" className="field" rows={3} value={f.address} onChange={set("address")} autoComplete="street-address" /><Err k="address" /></div>}
+          {f.fulfilment === "pickup" && settings.contact.address && <p className="text-sm">Pickup from: {settings.contact.address}</p>}
+          <div><label className="label" htmlFor="notes">Additional instructions (optional)</label><textarea id="notes" className="field" rows={2} value={f.notes} onChange={set("notes")} /></div>
+          <fieldset><legend className="label">Payment</legend>
+            {methods.length === 0 && <p className="err">No payment option is set up yet. Please contact us to order.</p>}
+            {methods.map(m => <label key={m.id} className="block"><input type="radio" name="pay" checked={pay === m.id} onChange={() => setF(s => ({ ...s, pay: m.id }))} /> {m.label}</label>)}
+            {pay === "upi_manual" && <p className="text-sm mt-1">After placing the order you'll see our UPI ID and the amount. Your order is confirmed once we receive your payment.</p>}
+            <Err k="pay" />
+          </fieldset>
+          {formErr && <p className="err font-semibold" role="alert">{formErr}</p>}
+          <button className="btn w-full" disabled={busy || closed || methods.length === 0}>{busy ? "Placing order…" : closed ? "Ordering is closed" : `Place order · ${inr(total)}`}</button>
+        </form>
+        <aside className="bg-ivory border-2 border-ink p-4 h-fit">
+          <h2 className="text-xl mb-2">Order summary</h2>
+          <ul className="space-y-1 text-[15px]">{lines.map(l => <li key={l.key} className="flex justify-between gap-2"><span>{l.qty} × {l.name}{l.variantLabel ? ` (${l.variantLabel})` : ""}<br /><small>{inr(l.price)} each</small></span><b>{inr(l.price * l.qty)}</b></li>)}</ul>
+          <div className="border-t-2 border-ink mt-3 pt-2 flex justify-between text-lg font-bold"><span>Total</span><span>{inr(total)}</span></div>
+          <Link to="/cart" className="underline text-sm">Edit cart</Link>
+        </aside>
+      </div>
+    </div>
+  );
+}

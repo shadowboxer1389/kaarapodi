@@ -1,0 +1,19 @@
+@tailwind base; @tailwind components; @tailwind utilities;
+@layer base {
+  body { @apply bg-cream font-body text-ink text-[17px] leading-relaxed; padding-bottom: env(safe-area-inset-bottom, 0px); }
+  h1,h2,h3 { @apply font-display font-normal leading-tight; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-maroon; outline-style: solid; }
+}
+@layer components {
+  .strip { height: 14px; background: repeating-linear-gradient(135deg,#E0A526 0 8px,#7A1F2B 8px 16px); }
+  .dots { background-image: radial-gradient(circle, rgba(224,165,38,.35) 1.5px, transparent 2px); background-size: 22px 22px; }
+  .btn { @apply inline-block bg-mustard text-ink font-bold border-2 border-ink px-6 py-3 cursor-pointer transition-transform; box-shadow: 4px 4px 0 #7A1F2B; }
+  .btn:hover { transform: translate(2px,2px); box-shadow: 2px 2px 0 #7A1F2B; }
+  .btn:disabled { @apply opacity-50 cursor-not-allowed; transform: none; box-shadow: 4px 4px 0 #7A1F2B; }
+  .btn-sm { @apply bg-teal text-cream font-bold border-2 border-ink px-4 py-2 cursor-pointer hover:bg-forest disabled:opacity-50 disabled:cursor-not-allowed; }
+  .field { @apply w-full border-2 border-ink bg-ivory px-3 py-2; }
+  .label { @apply block font-semibold mb-1; }
+  .err { @apply text-maroon text-sm mt-1; }
+  .title { @apply text-maroon text-3xl md:text-4xl text-center mb-2; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
