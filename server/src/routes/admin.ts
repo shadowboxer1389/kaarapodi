@@ -130,7 +130,7 @@ adminRouter.delete("/categories/:id", async (req, res, next) => {
 adminRouter.get("/orders", async (req, res, next) => {
   try {
     let q = db.from("orders").select("*, order_items(*)").order("created_at", { ascending: false }).limit(200);
-    if (typeof req.query.status === "string") q = q.eq("status", req.query.status);
+    q = typeof req.query.status === "string" ? q.eq("status", req.query.status) : q.neq("status", "awaiting_payment");
     const { data, error } = await q;
     if (error) throw error;
     res.json(data);

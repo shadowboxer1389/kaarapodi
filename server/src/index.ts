@@ -6,10 +6,12 @@ import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import { publicRouter } from "./routes/public.js";
 import { adminRouter } from "./routes/admin.js";
+import { webhookHandler } from "./razorpay.js";
 
 const app = express();
 app.set("trust proxy", 1); // Render sits behind a proxy
 app.use(helmet({ contentSecurityPolicy: false }));
+app.post("/api/razorpay/webhook", express.raw({ type: "application/json", limit: "200kb" }), webhookHandler); // needs the raw body
 app.use(express.json({ limit: "100kb" }));
 
 app.get("/api/health", (_req, res) => res.json({ ok: true }));
@@ -18,7 +20,7 @@ app.use("/api", publicRouter);
 app.use("/api/admin", adminRouter);
 app.use("/api", (_req, res) => res.status(404).json({ error: "Not found." }));
 
-// Serves the built React app in production
+// Serves the built React app in production (added in stage 2)
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.resolve(here, "../../client/dist");
 app.use(express.static(clientDir));

@@ -9,7 +9,7 @@ export interface Ordering { open: boolean; reason: string | null; next: string |
 export interface Settings {
   businessName: string; tagline: string; announcement: string;
   contact: { phone: string; email: string; address: string; instagram: string; whatsapp: string };
-  payment: { upi: boolean; upiId: string; cod: boolean };
+  payment: { upi: boolean; upiId: string; cod: boolean; online: boolean };
   ordering: Ordering;
 }
 export interface OrderView {

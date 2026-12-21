@@ -4,7 +4,7 @@ import { inr } from "../api";
 
 interface Order {
   id: string; code: string; customer_name: string; phone: string; email: string | null; address: string; notes: string | null;
-  fulfilment: "pickup" | "delivery"; payment_method: string; status: string; total_inr: number; created_at: string;
+  fulfilment: "pickup" | "delivery"; payment_method: string; status: string; total_inr: number; created_at: string; payment_status: string; razorpay_payment_id: string | null;
   order_items: { id: string; name: string; variant_label: string | null; unit_price_inr: number; quantity: number }[];
 }
 const STATUSES = ["pending", "confirmed", "preparing", "ready", "completed", "cancelled"];
@@ -41,7 +41,7 @@ export default function Orders() {
           <li key={o.id} className="bg-cream border-2 border-ink">
             <div className="p-3 flex flex-wrap items-center gap-3 justify-between">
               <button className="text-left flex-1 min-w-[12rem]" onClick={() => setOpen(open === o.id ? null : o.id)} aria-expanded={open === o.id}>
-                <b>{o.code}</b> · {o.customer_name}<br /><small>{new Date(o.created_at).toLocaleString("en-IN")} · {o.fulfilment} · {o.payment_method === "cod" ? "Pay on pickup/delivery" : "UPI (manual)"}</small>
+                <b>{o.code}</b> · {o.customer_name}<br /><small>{new Date(o.created_at).toLocaleString("en-IN")} · {o.fulfilment} · {o.payment_method === "cod" ? "Pay on pickup/delivery" : o.payment_method === "online" ? "Paid online (Razorpay)" : "UPI (manual)"}</small>
               </button>
               <b>{inr(o.total_inr)}</b>
               <span className={`px-2 border-2 border-ink text-sm font-bold ${color[o.status]}`}>{label(o.status, o.fulfilment)}</span>
@@ -55,7 +55,8 @@ export default function Orders() {
                   <p><b>Phone:</b> <a className="underline" href={`tel:${o.phone}`}>{o.phone}</a></p>
                   {o.email && <p><b>Email:</b> {o.email}</p>}
                   <p><b>{o.fulfilment === "pickup" ? "Pickup" : "Address"}:</b> {o.fulfilment === "pickup" ? "Customer will collect" : o.address}</p>
-                  {o.notes && <p><b>Instructions:</b> {o.notes}</p>}
+                  {o.razorpay_payment_id && <p><b>Razorpay payment ID:</b> 
+                  {o.razorpay_payment_id}</p>}
                 </div>
                 <ul>{o.order_items.map(i => <li key={i.id} className="flex justify-between gap-2"><span>{i.quantity} × {i.name}{i.variant_label ? ` (${i.variant_label})` : ""}</span><span>{inr(i.unit_price_inr * i.quantity)}</span></li>)}</ul>
               </div>

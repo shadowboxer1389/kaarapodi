@@ -5,6 +5,23 @@ import { useCart } from "../cart";
 import { useSettings } from "../settings";
 import { api, ApiError, inr } from "../api";
 
+declare global {
+  interface Window { Razorpay?: new (opts: Record<string, unknown>) => { open: () => void; on: (e: string, cb: () => void) => void } }
+}
+interface Attempt { sig: string; code: string; keyId: string; razorpayOrderId: string; amount: number }
+interface OrderResponse { code: string; online?: { keyId: string; razorpayOrderId: string; amount: number } }
+
+function loadRazorpay(): Promise<void> {
+  if (window.Razorpay) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const el = document.createElement("script");
+    el.src = "https://checkout.razorpay.com/v1/checkout.js";
+    el.onload = () => resolve();
+    el.onerror = () => reject(new Error("Could not load the payment window. Check your internet connection and try again."));
+    document.body.appendChild(el);
+  });
+}
+
 const PHONE = /^(\+91[\s-]?)?[6-9]\d{9}$/;
 
 export default function Checkout() {
@@ -15,12 +32,13 @@ export default function Checkout() {
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [formErr, setFormErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [attempt, setAttempt] = useState<Attempt | null>(null);
   const set = (k: string) => (e: { target: { value: string } }) => setF(s => ({ ...s, [k]: e.target.value }));
 
   // UPI QR for the cart total (shown when the customer chooses UPI)
   const [qr, setQr] = useState("");
   const upiId = settings?.payment.upiId ?? "";
-  const firstMethod = settings?.payment.cod ? "cod" : settings?.payment.upi ? "upi_manual" : "";
+  const firstMethod = settings?.payment.online ? "online" : settings?.payment.cod ? "cod" : settings?.payment.upi ? "upi_manual" : "";
   const upiLink = (f.pay || firstMethod) === "upi_manual" && upiId && total > 0
     ? `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(settings?.businessName ?? "Karapodi")}&am=${total.toFixed(2)}&cu=INR&tn=${encodeURIComponent((settings?.businessName ?? "Karapodi") + " order")}`
     : "";
@@ -35,6 +53,7 @@ export default function Checkout() {
   if (!settings) return <p className="text-center py-16">Loading…</p>;
 
   const methods = [
+    ...(settings.payment.online ? [{ id: "online", label: "Pay online now (UPI, GPay, cards). Your order is placed once payment succeeds" }] : []),
     ...(settings.payment.cod ? [{ id: "cod", label: f.fulfilment === "pickup" ? "Pay on pickup" : "Cash on delivery" }] : []),
     ...(settings.payment.upi ? [{ id: "upi_manual", label: "UPI (manual payment: you pay, then share the screenshot)" }] : []),
   ];
@@ -51,23 +70,53 @@ export default function Checkout() {
     return e;
   };
 
+  const finish = (code: string) => {
+    try { localStorage.setItem("karapodi-last-order", JSON.stringify({ code, phone: f.phone })); } catch { /* ignore */ }
+    clear(); nav(`/order/${code}`);
+  };
+
+  const payOnline = async (a: Attempt) => {
+    await loadRazorpay();
+    const rzp = new window.Razorpay!({
+      key: a.keyId, amount: a.amount, currency: "INR", order_id: a.razorpayOrderId,
+      name: settings.businessName, description: `Order ${a.code}`,
+      prefill: { name: f.name, contact: f.phone, email: f.email || undefined },
+      theme: { color: "#0F5257" },
+      handler: async (r: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => {
+        try { await api("/orders/verify", { method: "POST", body: JSON.stringify({ code: a.code, ...r }) }); finish(a.code); }
+        catch { setBusy(false); setFormErr(`We received your payment but could not confirm it automatically. Please do not pay again. Contact us with order ID ${a.code}.`); }
+      },
+      modal: { ondismiss: () => { setBusy(false); setFormErr("Payment was not completed. Click the button to try again."); } },
+    });
+    rzp.on("payment.failed", () => setFormErr("The payment failed. You can try again."));
+    rzp.open();
+  };
+
   const submit = async (ev: FormEvent) => {
     ev.preventDefault(); setFormErr("");
     const e = validate(); setErrs(e);
     if (Object.keys(e).length) return;
     setBusy(true);
+    let waitingForPayment = false;
+    const sig = JSON.stringify([lines.map(l => [l.key, l.qty]), f.name, f.phone, f.email, f.address, f.notes, f.fulfilment]);
     try {
-      const r = await api<{ code: string }>("/orders", { method: "POST", body: JSON.stringify({
+      if (pay === "online" && attempt && attempt.sig === sig) { waitingForPayment = true; await payOnline(attempt); return; }
+      const r = await api<OrderResponse>("/orders", { method: "POST", body: JSON.stringify({
         customerName: f.name, phone: f.phone, email: f.email, notes: f.notes, fulfilment: f.fulfilment, paymentMethod: pay,
         address: f.fulfilment === "pickup" ? "Pickup" : f.address,
         items: lines.map(l => ({ productId: l.productId, variantId: l.variantId, quantity: l.qty })),
       }) });
-      clear(); nav(`/order/${r.code}`);
+      if (pay === "online" && r.online) {
+        const a: Attempt = { sig, code: r.code, ...r.online };
+        setAttempt(a); waitingForPayment = true; await payOnline(a); return;
+      }
+      finish(r.code);
     } catch (err) {
+      waitingForPayment = false;
       const a = err as ApiError;
       setFormErr(a.message);
       if (a.fields) setErrs(Object.fromEntries(Object.entries(a.fields).map(([k, v]) => [k, v[0]])));
-    } finally { setBusy(false); }
+    } finally { if (!waitingForPayment) setBusy(false); }
   };
 
   const Err = ({ k }: { k: string }) => errs[k] ? <p className="err" role="alert">{errs[k]}</p> : null;
@@ -90,6 +139,7 @@ export default function Checkout() {
           <fieldset><legend className="label">Payment</legend>
             {methods.length === 0 && <p className="err">No payment option is set up yet. Please contact us to order.</p>}
             {methods.map(m => <label key={m.id} className="block"><input type="radio" name="pay" checked={pay === m.id} onChange={() => setF(s => ({ ...s, pay: m.id }))} /> {m.label}</label>)}
+            {pay === "online" && <p className="text-sm mt-1">You'll pay securely through Razorpay with GPay, PhonePe, any UPI app or a card. We only place your order after the payment succeeds.</p>}
             {pay === "upi_manual" && (
               <div className="mt-3 border-2 border-dashed border-maroon bg-ivory p-4 text-center">
                 <p className="font-bold text-maroon">Pay {inr(total)} by UPI</p>
@@ -103,7 +153,7 @@ export default function Checkout() {
             <Err k="pay" />
           </fieldset>
           {formErr && <p className="err font-semibold" role="alert">{formErr}</p>}
-          <button className="btn w-full" disabled={busy || closed || methods.length === 0}>{busy ? "Placing order…" : closed ? "Ordering is closed" : `Place order · ${inr(total)}`}</button>
+          <button className="btn w-full" disabled={busy || closed || methods.length === 0}>{busy ? "Please wait…" : closed ? "Ordering is closed" : pay === "online" ? `Pay ${inr(total)} online` : `Place order · ${inr(total)}`}</button>
         </form>
         <aside className="bg-ivory border-2 border-ink p-4 h-fit">
           <h2 className="text-xl mb-2">Order summary</h2>

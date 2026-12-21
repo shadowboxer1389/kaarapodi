@@ -44,7 +44,7 @@ export default function Confirmation() {
         {o.order_items.map((i, n) => <li key={n} className="p-3 flex justify-between gap-3"><span>{i.quantity} × {i.name}{i.variant_label ? ` (${i.variant_label})` : ""}<br /><small>{inr(i.unit_price_inr)} each</small></span><b>{inr(i.unit_price_inr * i.quantity)}</b></li>)}
         <li className="p-3 flex justify-between text-xl font-bold"><span>Total</span><span>{inr(o.total_inr)}</span></li>
       </ul>
-      <p className="mt-4">{o.fulfilment === "pickup" ? "Pickup" : "Delivery"} · {o.payment_method === "cod" ? (o.fulfilment === "pickup" ? "Pay on pickup" : "Cash on delivery") : "UPI (manual payment)"}</p>
+      <p className="mt-4">{o.fulfilment === "pickup" ? "Pickup" : "Delivery"} · {o.payment_method === "cod" ? (o.fulfilment === "pickup" ? "Pay on pickup" : "Cash on delivery") : o.payment_method === "online" ? "Paid online ✓" : "UPI (manual payment)"}</p>
 
       {showUpi && (
         <div className="mt-4 border-2 border-dashed border-maroon p-4 text-center">
