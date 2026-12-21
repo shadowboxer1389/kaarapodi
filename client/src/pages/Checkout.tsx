@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import QRCode from "qrcode";
 import { Link, useNavigate } from "react-router-dom";
 import { useCart } from "../cart";
 import { useSettings } from "../settings";
@@ -15,6 +16,20 @@ export default function Checkout() {
   const [formErr, setFormErr] = useState("");
   const [busy, setBusy] = useState(false);
   const set = (k: string) => (e: { target: { value: string } }) => setF(s => ({ ...s, [k]: e.target.value }));
+
+  // UPI QR for the cart total (shown when the customer chooses UPI)
+  const [qr, setQr] = useState("");
+  const upiId = settings?.payment.upiId ?? "";
+  const firstMethod = settings?.payment.cod ? "cod" : settings?.payment.upi ? "upi_manual" : "";
+  const upiLink = (f.pay || firstMethod) === "upi_manual" && upiId && total > 0
+    ? `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(settings?.businessName ?? "Karapodi")}&am=${total.toFixed(2)}&cu=INR&tn=${encodeURIComponent((settings?.businessName ?? "Karapodi") + " order")}`
+    : "";
+  useEffect(() => {
+    if (!upiLink) { setQr(""); return; }
+    let live = true;
+    QRCode.toDataURL(upiLink, { width: 240, margin: 2 }).then(u => { if (live) setQr(u); }).catch(() => { if (live) setQr(""); });
+    return () => { live = false; };
+  }, [upiLink]);
 
   if (lines.length === 0) return <div className="text-center py-16 px-4"><h1 className="title">Nothing to check out</h1><Link to="/food" className="btn">Browse the menu</Link></div>;
   if (!settings) return <p className="text-center py-16">Loading…</p>;
@@ -75,7 +90,16 @@ export default function Checkout() {
           <fieldset><legend className="label">Payment</legend>
             {methods.length === 0 && <p className="err">No payment option is set up yet. Please contact us to order.</p>}
             {methods.map(m => <label key={m.id} className="block"><input type="radio" name="pay" checked={pay === m.id} onChange={() => setF(s => ({ ...s, pay: m.id }))} /> {m.label}</label>)}
-            {pay === "upi_manual" && <p className="text-sm mt-1">After placing the order you'll see our UPI ID and the amount. Your order is confirmed once we receive your payment.</p>}
+            {pay === "upi_manual" && (
+              <div className="mt-3 border-2 border-dashed border-maroon bg-ivory p-4 text-center">
+                <p className="font-bold text-maroon">Pay {inr(total)} by UPI</p>
+                <p className="text-sm mb-2">Scan with any UPI app, pay exactly this amount, then click Place order below.</p>
+                {qr ? <img src={qr} alt={`UPI QR code to pay ${inr(total)}`} width={220} height={220} className="mx-auto border-2 border-ink bg-white" /> : <p className="text-sm">{upiId ? "Preparing QR code…" : "UPI ID not set up yet. Please contact us."}</p>}
+                {upiId && <p className="mt-2 text-sm">UPI ID: <b>{upiId}</b></p>}
+                {upiLink && <a href={upiLink} className="btn-sm inline-block mt-2 md:hidden">Pay with UPI app</a>}
+                <p className="text-sm mt-2">After placing the order, send us the payment screenshot with your order ID. We confirm your order once we see the payment.</p>
+              </div>
+            )}
             <Err k="pay" />
           </fieldset>
           {formErr && <p className="err font-semibold" role="alert">{formErr}</p>}
