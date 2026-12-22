@@ -4,6 +4,12 @@ import { inr } from "../api";
 
 interface Props { upiId: string; name: string; amount: number; note: string; children?: ReactNode }
 
+// Shows only the first two letters of the UPI ID, then stars, then the bank part.
+const maskUpi = (id: string) => {
+  const [name, bank = ""] = id.split("@");
+  return name.slice(0, 2) + "*".repeat(Math.max(name.length - 2, 4)) + (bank ? "@" + bank : "");
+};
+
 // Phones: buttons that open the customer's own UPI app. Computers: a QR code to scan with a phone.
 export default function UpiPay({ upiId, name, amount, note, children }: Props) {
   const [qr, setQr] = useState("");
@@ -44,7 +50,8 @@ export default function UpiPay({ upiId, name, amount, note, children }: Props) {
           : <p className="text-sm">Preparing QR code…</p>}
       </div>
 
-      <p className="text-xs mt-3 opacity-75 md:hidden">If a button does nothing, that app isn't installed on your phone. Try another one, or use "Other UPI app".</p>
+      <p className="mt-3 text-sm">UPI ID: <b>{maskUpi(upiId)}</b></p>
+      <p className="text-xs mt-2 opacity-75 md:hidden">If a button does nothing, that app isn't installed on your phone. Try another one, or use "Other UPI app".</p>
       {children}
     </div>
   );
