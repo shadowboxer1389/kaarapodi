@@ -1,9 +1,9 @@
-import { useEffect, useState, type FormEvent } from "react";
-import QRCode from "qrcode";
+import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useCart } from "../cart";
 import { useSettings } from "../settings";
 import { api, ApiError, inr } from "../api";
+import UpiPay from "../components/UpiPay";
 
 declare global {
   interface Window { Razorpay?: new (opts: Record<string, unknown>) => { open: () => void; on: (e: string, cb: () => void) => void } }
@@ -34,20 +34,6 @@ export default function Checkout() {
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const set = (k: string) => (e: { target: { value: string } }) => setF(s => ({ ...s, [k]: e.target.value }));
-
-  // UPI QR for the cart total (shown when the customer chooses UPI)
-  const [qr, setQr] = useState("");
-  const upiId = settings?.payment.upiId ?? "";
-  const firstMethod = settings?.payment.online ? "online" : settings?.payment.cod ? "cod" : settings?.payment.upi ? "upi_manual" : "";
-  const upiLink = (f.pay || firstMethod) === "upi_manual" && upiId && total > 0
-    ? `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(settings?.businessName ?? "Karapodi")}&am=${total.toFixed(2)}&cu=INR&tn=${encodeURIComponent((settings?.businessName ?? "Karapodi") + " order")}`
-    : "";
-  useEffect(() => {
-    if (!upiLink) { setQr(""); return; }
-    let live = true;
-    QRCode.toDataURL(upiLink, { width: 240, margin: 2 }).then(u => { if (live) setQr(u); }).catch(() => { if (live) setQr(""); });
-    return () => { live = false; };
-  }, [upiLink]);
 
   if (lines.length === 0) return <div className="text-center py-16 px-4"><h1 className="title">Nothing to check out</h1><Link to="/food" className="btn">Browse the menu</Link></div>;
   if (!settings) return <p className="text-center py-16">Loading…</p>;
@@ -141,14 +127,9 @@ export default function Checkout() {
             {methods.map(m => <label key={m.id} className="block"><input type="radio" name="pay" checked={pay === m.id} onChange={() => setF(s => ({ ...s, pay: m.id }))} /> {m.label}</label>)}
             {pay === "online" && <p className="text-sm mt-1">You'll pay securely through Razorpay with GPay, PhonePe, any UPI app or a card. We only place your order after the payment succeeds.</p>}
             {pay === "upi_manual" && (
-              <div className="mt-3 border-2 border-dashed border-maroon bg-ivory p-4 text-center">
-                <p className="font-bold text-maroon">Pay {inr(total)} by UPI</p>
-                <p className="text-sm mb-2">Scan with any UPI app, pay exactly this amount, then click Place order below.</p>
-                {qr ? <img src={qr} alt={`UPI QR code to pay ${inr(total)}`} width={220} height={220} className="mx-auto border-2 border-ink bg-white" /> : <p className="text-sm">{upiId ? "Preparing QR code…" : "UPI ID not set up yet. Please contact us."}</p>}
-                {upiId && <p className="mt-2 text-sm">UPI ID: <b>{upiId}</b></p>}
-                {upiLink && <a href={upiLink} className="btn-sm inline-block mt-2 md:hidden">Pay with UPI app</a>}
-                <p className="text-sm mt-2">After placing the order, send us the payment screenshot with your order ID. We confirm your order once we see the payment.</p>
-              </div>
+              <UpiPay upiId={settings.payment.upiId} name={settings.businessName} amount={total} note={`${settings.businessName} order`}>
+                <p className="text-sm mt-3">Pay the exact amount, then click Place order below. After placing the order, send us the payment screenshot with your order ID. We confirm your order once we see the payment.</p>
+              </UpiPay>
             )}
             <Err k="pay" />
           </fieldset>
